@@ -1,12 +1,12 @@
 import express from 'express';
-import bundledFirebaseConfig from '../../firebase-applet-config.json';
-import { aiAnalyzeRequestSchema } from '../engine/aiValidation';
+import bundledFirebaseConfig from '../../firebase-applet-config.json' with { type: "json" };
+import { aiAnalyzeRequestSchema } from '../engine/aiValidation.js';
 import {
   getPublicAiStatus,
   readAiServerConfig,
   runProviderAiAnalysis,
-} from './aiAdapter';
-import { createServerRateLimiter, type AsyncRateLimiter } from './rateLimit';
+} from './aiAdapter.js';
+import { createServerRateLimiter, type AsyncRateLimiter } from './rateLimit.js';
 
 export interface FirebasePublicConfig {
   projectId: string;

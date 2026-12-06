@@ -1,4 +1,4 @@
-import type { DatasetOverlapAudit, PeriodOverlapPair, UsageRecord } from '../types/energy';
+import type { DatasetOverlapAudit, PeriodOverlapPair, UsageRecord } from '../types/energy.js';
 
 const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MS_PER_DAY = 86_400_000;

@@ -7,8 +7,8 @@ import type {
   DeterministicRecommendation,
   GoalProgressEvaluation,
   WorkspaceBundle,
-} from '../types/energy';
-import { calculateAverageDailyUsage, sortRecordsChronologically } from './normalization';
+} from '../types/energy.js';
+import { calculateAverageDailyUsage, sortRecordsChronologically } from './normalization.js';
 
 /**
  * Strictly non-identifying analytical summary sent to an optional external AI provider.
