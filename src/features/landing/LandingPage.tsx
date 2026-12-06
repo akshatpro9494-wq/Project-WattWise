@@ -7,18 +7,21 @@ import {
   formatKwh,
   formatPercent,
 } from '../../engine/consumption';
-import type { AppRoute, WorkspaceMode } from '../../types/energy';
+import type { WorkspaceMode } from '../../types/energy';
 
 interface LandingPageProps {
   mode: WorkspaceMode;
-  onEnterWorkspace: (route: Exclude<AppRoute, 'landing'>, mode: WorkspaceMode) => void;
+  isSignedIn: boolean;
+  onEnterDemo: (route: 'overview' | 'auditor', mode: WorkspaceMode) => void;
+  onOpenAuth: () => void;
+  onOpenWorkspace: () => void;
 }
 
 const EXPLANATORY_STEPS = [
   {
     number: '01',
     title: 'Understand usage',
-    body: 'See six-month electricity patterns and estimated bills clearly, without needing smart meters or sensors.',
+    body: 'Log electricity bills manually or via CSV to see normalized daily patterns, tariff estimates, and unusual periods—without smart meters or sensors.',
   },
   {
     number: '02',
@@ -32,7 +35,13 @@ const EXPLANATORY_STEPS = [
   },
 ];
 
-export const LandingPage: React.FC<LandingPageProps> = ({ mode, onEnterWorkspace }) => {
+export const LandingPage: React.FC<LandingPageProps> = ({
+  mode,
+  isSignedIn,
+  onEnterDemo,
+  onOpenAuth,
+  onOpenWorkspace,
+}) => {
   const [reductionHours, setReductionHours] = useState<number>(
     DEFAULT_FAN_SIMULATION.reductionHoursPerDay ?? 1.5
   );
@@ -47,17 +56,24 @@ export const LandingPage: React.FC<LandingPageProps> = ({ mode, onEnterWorkspace
     <div className="min-h-screen bg-[#F4F3EC] text-[#222925]">
       {/* Header */}
       <header className="max-w-6xl mx-auto px-4 sm:px-8 py-6 flex items-center justify-between gap-4">
-        <span className="text-2xl font-semibold tracking-tight text-[#193C31]">
+        <span className="text-2xl font-semibold tracking-tight text-[#193C31] whitespace-nowrap shrink-0">
           wattwise.
         </span>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <button
             type="button"
-            onClick={() => onEnterWorkspace('overview', mode)}
-            className="min-h-[44px] px-4 rounded-[8px] text-sm font-medium text-[#193C31] hover:bg-[#E2EBD6] transition-colors"
+            onClick={() => onEnterDemo('overview', mode)}
+            className="min-h-[44px] px-3 sm:px-4 rounded-[8px] text-sm font-medium text-[#193C31] hover:bg-[#E2EBD6] transition-colors whitespace-nowrap shrink-0"
           >
             Explore free demo
+          </button>
+          <button
+            type="button"
+            onClick={isSignedIn ? onOpenWorkspace : onOpenAuth}
+            className="min-h-[44px] px-4 rounded-[8px] bg-[#193C31] text-[#FFFFFF] text-sm font-medium hover:bg-[#222925] transition-colors whitespace-nowrap shrink-0"
+          >
+            {isSignedIn ? 'Open workspace' : 'Sign in'}
           </button>
         </div>
       </header>
@@ -67,7 +83,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ mode, onEnterWorkspace
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
           {/* Left editorial column */}
           <div className="lg:col-span-6 space-y-6">
-            <p className="text-sm font-medium text-[#648575] tracking-wide uppercase">
+            <p className="text-sm font-medium text-[#648575] tracking-wide">
               Understand. Optimize. Conserve.
             </p>
             <h1 className="text-4xl sm:text-5xl font-semibold tracking-tight text-[#193C31] leading-[1.12]">
@@ -81,8 +97,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({ mode, onEnterWorkspace
             <div className="flex flex-col sm:flex-row gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => onEnterWorkspace('overview', mode)}
-                className="min-h-[44px] px-6 py-3 rounded-[8px] bg-[#193C31] text-[#FFFFFF] text-sm font-medium inline-flex items-center justify-center gap-2 hover:bg-[#222925] transition-colors"
+                onClick={() => onEnterDemo('overview', mode)}
+                className="min-h-[44px] px-6 py-3 rounded-[8px] bg-[#193C31] text-[#FFFFFF] text-sm font-medium inline-flex items-center justify-center gap-2 hover:bg-[#222925] transition-colors whitespace-nowrap"
               >
                 <span>Explore free demo</span>
                 <ArrowRight className="w-4 h-4" />
@@ -91,28 +107,25 @@ export const LandingPage: React.FC<LandingPageProps> = ({ mode, onEnterWorkspace
               <button
                 type="button"
                 onClick={() => setShowModeSelector(true)}
-                className="min-h-[44px] px-6 py-3 rounded-[8px] bg-[#FFFFFF] border border-[#D8DED3] text-[#193C31] text-sm font-medium inline-flex items-center justify-center hover:bg-[#E2EBD6] transition-colors"
+                className="min-h-[44px] px-6 py-3 rounded-[8px] bg-[#FFFFFF] border border-[#D8DED3] text-[#193C31] text-sm font-medium inline-flex items-center justify-center hover:bg-[#E2EBD6] transition-colors whitespace-nowrap"
               >
                 Get started
               </button>
             </div>
           </div>
 
-          {/* Right interactive simulation preview */}
+          {/* Right interactive simulation preview (exact P0 calculation preserved) */}
           <div className="lg:col-span-6">
             <div className="bg-[#FFFFFF] border border-[#D8DED3] rounded-[10px] p-6 sm:p-8 space-y-6">
               <div className="flex items-start justify-between gap-4 border-b border-[#D8DED3] pb-4">
                 <div>
-                  <p className="text-xs font-medium uppercase tracking-wider text-[#648575]">
-                    Interactive preview
+                  <p className="text-xs font-medium text-[#648575]">
+                    Interactive preview · 60 W each
                   </p>
                   <h2 className="text-lg font-semibold text-[#222925] mt-1">
                     Classroom ceiling fans (40 units)
                   </h2>
                 </div>
-                <span className="px-2.5 py-1 rounded-[6px] bg-[#E2EBD6] text-[#193C31] text-xs font-medium shrink-0">
-                  60 W each
-                </span>
               </div>
 
               <div className="space-y-3">
@@ -137,7 +150,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ mode, onEnterWorkspace
                   onChange={(e) => setReductionHours(Number(e.target.value))}
                   className="w-full atlas-slider"
                 />
-                <div className="flex justify-between text-xs text-[#586B60]">
+                <div className="flex justify-between text-xs text-[#586B60] tabular-nums">
                   <span>0 hrs</span>
                   <span>Baseline: {DEFAULT_FAN_SIMULATION.hoursPerDay} hrs/day</span>
                 </div>
@@ -166,12 +179,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({ mode, onEnterWorkspace
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
                 <p className="text-xs text-[#586B60]">
-                  Modeled estimate · 22 working days/month
+                  Simulated estimate · 22 working days/month
                 </p>
                 <button
                   type="button"
-                  onClick={() => onEnterWorkspace('auditor', mode)}
-                  className="min-h-[44px] px-4 rounded-[8px] bg-[#E2EBD6] text-[#193C31] text-sm font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#D6E7BA] transition-colors"
+                  onClick={() => onEnterDemo('auditor', mode)}
+                  className="min-h-[44px] px-4 rounded-[8px] bg-[#E2EBD6] text-[#193C31] text-sm font-medium inline-flex items-center justify-center gap-1.5 hover:bg-[#D6E7BA] transition-colors whitespace-nowrap"
                 >
                   <span>Open virtual auditor</span>
                   <ArrowRight className="w-4 h-4" />
@@ -198,7 +211,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ mode, onEnterWorkspace
         </section>
       </main>
 
-      {/* Local workspace-mode selector modal (no fake auth) */}
+      {/* Get started chooser modal: real account OR anonymous demo workspace */}
       {showModeSelector && (
         <div
           className="fixed inset-0 z-50 bg-[#222925]/40 flex items-center justify-center p-4"
@@ -213,11 +226,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({ mode, onEnterWorkspace
                   id="workspace-selector-title"
                   className="text-lg font-semibold text-[#193C31]"
                 >
-                  Choose a demonstration workspace
+                  Get started with WattWise
                 </h2>
                 <p className="text-sm text-[#586B60] mt-1">
-                  Select a synthetic dataset to explore WattWise locally. No account or
-                  sign-in is required in P0.
+                  Sign in to save your own electricity bills, or try a synthetic demonstration
+                  workspace anonymously.
                 </p>
               </div>
               <button
@@ -235,29 +248,58 @@ export const LandingPage: React.FC<LandingPageProps> = ({ mode, onEnterWorkspace
                 type="button"
                 onClick={() => {
                   setShowModeSelector(false);
-                  onEnterWorkspace('overview', 'school');
+                  if (isSignedIn) {
+                    onOpenWorkspace();
+                  } else {
+                    onOpenAuth();
+                  }
                 }}
-                className="w-full min-h-[44px] text-left p-4 rounded-[8px] border border-[#D8DED3] hover:border-[#193C31] hover:bg-[#E2EBD6]/50 transition-colors"
+                className="w-full min-h-[44px] text-left p-4 rounded-[8px] bg-[#193C31] text-[#FFFFFF] hover:bg-[#222925] transition-colors"
               >
-                <p className="text-sm font-semibold text-[#193C31]">School workspace</p>
-                <p className="text-xs text-[#586B60] mt-1">
-                  Six-month sample school wing consumption (June–November) at ₹7/kWh.
+                <p className="text-sm font-semibold">
+                  {isSignedIn ? 'Open my saved workspace' : 'Sign in or create a workspace'}
+                </p>
+                <p className="text-xs text-[#D6E7BA] mt-1">
+                  Google Sign-In, email & password, or magic link via Supabase. Real workspaces
+                  start empty.
                 </p>
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setShowModeSelector(false);
-                  onEnterWorkspace('overview', 'household');
-                }}
-                className="w-full min-h-[44px] text-left p-4 rounded-[8px] border border-[#D8DED3] hover:border-[#193C31] hover:bg-[#E2EBD6]/50 transition-colors"
-              >
-                <p className="text-sm font-semibold text-[#193C31]">Household workspace</p>
-                <p className="text-xs text-[#586B60] mt-1">
-                  Six-month sample residential profile (June–November) at ₹7/kWh.
+              <div className="border-t border-[#D8DED3] pt-3 space-y-2.5">
+                <p className="text-xs font-medium text-[#586B60]">
+                  Anonymous demo preview (no personal info required)
                 </p>
-              </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowModeSelector(false);
+                    onEnterDemo('overview', 'school');
+                  }}
+                  className="w-full min-h-[44px] text-left p-4 rounded-[8px] border border-[#D8DED3] hover:border-[#193C31] hover:bg-[#E2EBD6]/50 transition-colors"
+                >
+                  <p className="text-sm font-semibold text-[#193C31]">School demonstration</p>
+                  <p className="text-xs text-[#586B60] mt-1">
+                    Sample school wing electricity records at ₹7/kWh illustrative rate (unsaved
+                    preview).
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowModeSelector(false);
+                    onEnterDemo('overview', 'household');
+                  }}
+                  className="w-full min-h-[44px] text-left p-4 rounded-[8px] border border-[#D8DED3] hover:border-[#193C31] hover:bg-[#E2EBD6]/50 transition-colors"
+                >
+                  <p className="text-sm font-semibold text-[#193C31]">Household demonstration</p>
+                  <p className="text-xs text-[#586B60] mt-1">
+                    Sample residential electricity profile at ₹7/kWh illustrative rate (unsaved
+                    preview).
+                  </p>
+                </button>
+              </div>
             </div>
           </div>
         </div>
