@@ -128,7 +128,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   return (
     <div className="min-h-screen bg-[#F4F3EC] text-[#222925] flex flex-col">
       <header className="max-w-3xl w-full mx-auto px-4 sm:px-8 py-6 flex items-center justify-between gap-4">
-        <span className="text-2xl font-semibold tracking-tight text-[#193C31]">wattwise.</span>
+        <span className="text-2xl font-semibold tracking-tight text-[#193C31]">WattWise</span>
         <div className="flex items-center gap-3 text-xs text-[#586B60]">
           {user?.email && <span className="hidden sm:inline truncate max-w-[200px]">{user.email}</span>}
           {canCancel && onCancel ? (

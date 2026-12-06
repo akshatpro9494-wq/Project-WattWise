@@ -1,17 +1,13 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { AppShell } from './components/AppShell';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { LanguageProvider } from './context/LanguageContext';
 import { WorkspaceProvider, useWorkspace } from './context/WorkspaceContext';
-import { EnergyAnalysisPage } from './features/analysis/EnergyAnalysisPage';
-import { AuthPage } from './features/auth/AuthPage';
-import { VirtualAuditor } from './features/calculator/VirtualAuditor';
-import { OverviewDashboard } from './features/dashboard/OverviewDashboard';
 import { LandingPage } from './features/landing/LandingPage';
-import { OnboardingFlow } from './features/onboarding/OnboardingFlow';
 import { CsvImportDialog } from './features/records/CsvImportDialog';
 import { DeleteRecordDialog } from './features/records/DeleteRecordDialog';
 import { RecordDialog } from './features/records/RecordDialog';
-import { SettingsPage } from './features/settings/SettingsPage';
 import type {
   ActionResult,
   AnalysisTab,
@@ -21,11 +17,93 @@ import type {
   WorkspaceMode,
 } from './types/energy';
 
+// Route-level code splitting for lean initial loads (P2 performance optimization)
+const AuthPage = lazy(() =>
+  import('./features/auth/AuthPage').then((m) => ({ default: m.AuthPage }))
+);
+const OnboardingFlow = lazy(() =>
+  import('./features/onboarding/OnboardingFlow').then((m) => ({ default: m.OnboardingFlow }))
+);
+const OverviewDashboard = lazy(() =>
+  import('./features/dashboard/OverviewDashboard').then((m) => ({
+    default: m.OverviewDashboard,
+  }))
+);
+const EnergyAnalysisPage = lazy(() =>
+  import('./features/analysis/EnergyAnalysisPage').then((m) => ({
+    default: m.EnergyAnalysisPage,
+  }))
+);
+const VirtualAuditor = lazy(() =>
+  import('./features/calculator/VirtualAuditor').then((m) => ({ default: m.VirtualAuditor }))
+);
+const ActionPlanPage = lazy(() =>
+  import('./features/actions/ActionPlanPage').then((m) => ({ default: m.ActionPlanPage }))
+);
+const ReportsPage = lazy(() =>
+  import('./features/reports/ReportsPage').then((m) => ({ default: m.ReportsPage }))
+);
+const LearnPage = lazy(() =>
+  import('./features/learn/LearnPage').then((m) => ({ default: m.LearnPage }))
+);
+const SettingsPage = lazy(() =>
+  import('./features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+);
+
+const ROUTE_PATHS: Record<AppRoute, string> = {
+  landing: '/',
+  auth: '/auth',
+  onboarding: '/onboarding',
+  overview: '/overview',
+  analysis: '/analysis',
+  auditor: '/auditor',
+  actions: '/actions',
+  reports: '/reports',
+  learn: '/learn',
+  settings: '/settings',
+};
+
+const ROUTE_TITLES: Record<AppRoute, string> = {
+  landing: 'WattWise — Understand. Optimize. Conserve.',
+  auth: 'Sign in — WattWise',
+  onboarding: 'Create workspace — WattWise',
+  overview: 'Overview — WattWise',
+  analysis: 'Energy analysis — WattWise',
+  auditor: 'Virtual auditor — WattWise',
+  actions: 'Action plan — WattWise',
+  reports: 'Reports — WattWise',
+  learn: 'Learn — WattWise',
+  settings: 'Settings — WattWise',
+};
+
+function resolveRouteFromPathname(pathname: string): AppRoute {
+  const normalized = pathname.replace(/\/+$/, '') || '/';
+  const match = (Object.entries(ROUTE_PATHS) as Array<[AppRoute, string]>).find(
+    ([, path]) => path === normalized
+  );
+  return match ? match[0] : 'landing';
+}
+
+function RouteLoadingFallback() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="py-16 flex items-center justify-center gap-2.5 text-sm text-[#586B60]"
+    >
+      <Loader2 className="h-4 w-4 animate-spin text-[#193C31]" aria-hidden="true" />
+      <span>Loading WattWise…</span>
+    </div>
+  );
+}
+
 function WattWiseAppContent() {
   const {
     user,
+    emailVerified,
+    needsEmailVerification,
     authLoading,
-    supabaseConfigured,
+    firebaseConfigured,
     isDemoPreview,
     demoMode,
     sites,
@@ -39,9 +117,40 @@ function WattWiseAppContent() {
     importRecordsBatch,
   } = useWorkspace();
 
-  const [route, setRoute] = useState<AppRoute>('landing');
+  const [route, setRoute] = useState<AppRoute>(() =>
+    typeof window !== 'undefined' ? resolveRouteFromPathname(window.location.pathname) : 'landing'
+  );
+
+  // Sync browser URL & branded document title so direct links and refreshes work on Cloud Run & Vercel
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.title = ROUTE_TITLES[route];
+    }
+    if (typeof window !== 'undefined') {
+      const targetPath = ROUTE_PATHS[route];
+      const currentPath = window.location.pathname.replace(/\/+$/, '') || '/';
+      if (currentPath !== targetPath) {
+        try {
+          window.history.pushState({ route }, '', targetPath);
+        } catch {
+          // Ignore pushState restrictions in sandboxed environments
+        }
+      }
+    }
+  }, [route]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = () => {
+      setRoute(resolveRouteFromPathname(window.location.pathname));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   const [analysisTab, setAnalysisTab] = useState<AnalysisTab>('history');
   const [pendingInvestigationId, setPendingInvestigationId] = useState<string | null>(null);
+  const [pendingScenarioId, setPendingScenarioId] = useState<string | null>(null);
   const [authReason, setAuthReason] = useState<string | null>(null);
 
   // Shared record CRUD dialogs
@@ -62,32 +171,52 @@ function WattWiseAppContent() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  // Automatic routing for signed-in users needing onboarding or completing OAuth callback
+  // Automatic routing for signed-in verified users needing onboarding
   useEffect(() => {
     if (authLoading) return;
-    if (needsOnboarding && (route === 'auth' || route === 'overview' || route === 'analysis' || route === 'settings')) {
+    if (
+      needsOnboarding &&
+      (route === 'auth' ||
+        route === 'overview' ||
+        route === 'analysis' ||
+        route === 'actions' ||
+        route === 'reports' ||
+        route === 'settings')
+    ) {
       setRoute('onboarding');
       return;
     }
-    if (user && !isDemoPreview && sites.length > 0 && route === 'auth') {
+    if (user && emailVerified && !isDemoPreview && sites.length > 0 && route === 'auth') {
       setRoute('overview');
     }
-  }, [authLoading, needsOnboarding, user, isDemoPreview, sites.length, route]);
+  }, [authLoading, needsOnboarding, user, emailVerified, isDemoPreview, sites.length, route]);
 
-  // Protected route guard for onboarding (requires authenticated user)
+  // Protected route guard for onboarding (requires authenticated verified user)
   useEffect(() => {
-    if (!authLoading && route === 'onboarding' && (!supabaseConfigured || !user)) {
-      setAuthReason('Sign in to create and save a new WattWise workspace.');
+    if (
+      !authLoading &&
+      route === 'onboarding' &&
+      (!firebaseConfigured || !user || !emailVerified)
+    ) {
+      setAuthReason(
+        needsEmailVerification
+          ? 'Verify your email address before creating a persistent WattWise workspace.'
+          : 'Sign in to create and save a new WattWise workspace.'
+      );
       setRoute('auth');
     }
-  }, [authLoading, route, supabaseConfigured, user]);
+  }, [authLoading, route, firebaseConfigured, user, emailVerified, needsEmailVerification]);
 
   const handleNavigate = (
     target: AppRoute,
-    options?: { tab?: AnalysisTab; investigationId?: string }
+    options?: { tab?: AnalysisTab; investigationId?: string; scenarioId?: string }
   ) => {
-    if (target === 'onboarding' && (!supabaseConfigured || !user)) {
-      setAuthReason('Sign in to create a persistent workspace.');
+    if (target === 'onboarding' && (!firebaseConfigured || !user || !emailVerified)) {
+      setAuthReason(
+        needsEmailVerification
+          ? 'Verify your email address before creating a persistent workspace.'
+          : 'Sign in to create a persistent workspace.'
+      );
       setRoute('auth');
       return;
     }
@@ -100,7 +229,11 @@ function WattWiseAppContent() {
     if (options?.investigationId) {
       setPendingInvestigationId(options.investigationId);
     }
+    if (options?.scenarioId) {
+      setPendingScenarioId(options.scenarioId);
+    }
     setRoute(target);
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const handleEnterDemo = (target: 'overview' | 'auditor', selectedMode: WorkspaceMode) => {
@@ -110,6 +243,10 @@ function WattWiseAppContent() {
   };
 
   const handleOpenSavedWorkspace = () => {
+    if (needsEmailVerification) {
+      setRoute('auth');
+      return;
+    }
     useRealWorkspaceMode();
     if (needsOnboarding) {
       setRoute('onboarding');
@@ -156,11 +293,7 @@ function WattWiseAppContent() {
     return res;
   };
 
-  const isCallbackPath =
-    typeof window !== 'undefined' &&
-    window.location.pathname.startsWith('/auth/callback');
-
-  if (authLoading && (isCallbackPath || route === 'auth' || route === 'onboarding')) {
+  if (authLoading && (route === 'auth' || route === 'onboarding')) {
     return (
       <div className="min-h-screen bg-[#F4F3EC] text-[#193C31] flex items-center justify-center p-6">
         <div className="flex items-center gap-3 text-sm font-medium" role="status">
@@ -185,69 +318,106 @@ function WattWiseAppContent() {
 
   if (route === 'auth') {
     return (
-      <AuthPage
-        reasonMessage={authReason}
-        onBackToLanding={() => handleNavigate('landing')}
-        onEnterDemo={(selectedMode) => handleEnterDemo('overview', selectedMode)}
-        onAuthenticated={() => {
-          setAuthReason(null);
-          setRoute('overview');
-        }}
-      />
+      <Suspense
+        fallback={
+          <div className="min-h-screen bg-[#F4F3EC] flex items-center justify-center">
+            <RouteLoadingFallback />
+          </div>
+        }
+      >
+        <AuthPage
+          reasonMessage={authReason}
+          onBackToLanding={() => handleNavigate('landing')}
+          onEnterDemo={(selectedMode) => handleEnterDemo('overview', selectedMode)}
+          onAuthenticated={() => {
+            setAuthReason(null);
+            setRoute('overview');
+          }}
+        />
+      </Suspense>
     );
   }
 
   if (route === 'onboarding') {
     return (
-      <OnboardingFlow
-        canCancel={sites.length > 0}
-        onCancel={() => handleNavigate('overview')}
-        onComplete={() => {
-          setToast('Workspace created and saved.');
-          setRoute('overview');
-        }}
-      />
+      <Suspense
+        fallback={
+          <div className="min-h-screen bg-[#F4F3EC] flex items-center justify-center">
+            <RouteLoadingFallback />
+          </div>
+        }
+      >
+        <OnboardingFlow
+          canCancel={sites.length > 0}
+          onCancel={() => handleNavigate('overview')}
+          onComplete={() => {
+            setToast('Workspace created and saved.');
+            setRoute('overview');
+          }}
+        />
+      </Suspense>
     );
   }
 
   return (
     <>
       <AppShell route={route} onNavigate={(next) => handleNavigate(next)}>
-        {route === 'overview' && (
-          <OverviewDashboard
-            onNavigate={handleNavigate}
-            onOpenAddRecord={() =>
-              setRecordDialogState({ open: true, mode: 'create', record: null })
-            }
-            onOpenCsvImport={() => setCsvDialogOpen(true)}
-          />
-        )}
+        <Suspense fallback={<RouteLoadingFallback />}>
+          {route === 'overview' && (
+            <OverviewDashboard
+              onNavigate={handleNavigate}
+              onOpenAddRecord={() =>
+                setRecordDialogState({ open: true, mode: 'create', record: null })
+              }
+              onOpenCsvImport={() => setCsvDialogOpen(true)}
+            />
+          )}
 
-        {route === 'analysis' && (
-          <EnergyAnalysisPage
-            activeTab={analysisTab}
-            onTabChange={setAnalysisTab}
-            initialInvestigationId={pendingInvestigationId}
-            onConsumeInitialInvestigation={() => setPendingInvestigationId(null)}
-            onOpenAddRecord={() =>
-              setRecordDialogState({ open: true, mode: 'create', record: null })
-            }
-            onOpenEditRecord={(rec) =>
-              setRecordDialogState({ open: true, mode: 'edit', record: rec })
-            }
-            onOpenDeleteRecord={(rec) => setDeletingRecord(rec)}
-            onOpenCsvImport={() => setCsvDialogOpen(true)}
-          />
-        )}
+          {route === 'analysis' && (
+            <EnergyAnalysisPage
+              activeTab={analysisTab}
+              onTabChange={setAnalysisTab}
+              initialInvestigationId={pendingInvestigationId}
+              onConsumeInitialInvestigation={() => setPendingInvestigationId(null)}
+              onOpenAddRecord={() =>
+                setRecordDialogState({ open: true, mode: 'create', record: null })
+              }
+              onOpenEditRecord={(rec) =>
+                setRecordDialogState({ open: true, mode: 'edit', record: rec })
+              }
+              onOpenDeleteRecord={(rec) => setDeletingRecord(rec)}
+              onOpenCsvImport={() => setCsvDialogOpen(true)}
+            />
+          )}
 
-        {route === 'auditor' && <VirtualAuditor />}
+          {route === 'auditor' && (
+            <VirtualAuditor
+              onNotify={setToast}
+              initialScenarioId={pendingScenarioId}
+              onConsumeInitialScenario={() => setPendingScenarioId(null)}
+            />
+          )}
 
-        {route === 'settings' && (
-          <SettingsPage
-            onOpenAuth={() => handleNavigate('auth')}
-            onOpenNewWorkspace={() => handleNavigate('onboarding')}
-          />
-        )}
+          {route === 'actions' && (
+            <ActionPlanPage
+              onNavigate={(next) => handleNavigate(next)}
+              onOpenScenario={(scenarioId) =>
+                handleNavigate('auditor', { scenarioId })
+              }
+            />
+          )}
+
+          {route === 'reports' && <ReportsPage />}
+
+          {route === 'learn' && <LearnPage onNavigate={(next) => handleNavigate(next)} />}
+
+          {route === 'settings' && (
+            <SettingsPage
+              onOpenAuth={() => handleNavigate('auth')}
+              onOpenNewWorkspace={() => handleNavigate('onboarding')}
+            />
+          )}
+        </Suspense>
       </AppShell>
 
       {/* Shared validated CRUD dialogs */}
@@ -277,19 +447,19 @@ function WattWiseAppContent() {
         onImport={importRecordsBatch}
       />
 
-      {/* Confirmed action toast */}
+      {/* Confirmed action toast (positioned above mobile bottom nav) */}
       {toast && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-4 right-4 z-50 max-w-sm bg-[#193C31] text-[#FFFFFF] px-4 py-3 rounded-[8px] border border-[#222925] text-xs font-medium flex items-center justify-between gap-3"
+          className="fixed bottom-20 lg:bottom-4 right-4 z-50 max-w-sm bg-[#193C31] text-[#FFFFFF] px-4 py-3 rounded-[8px] border border-[#222925] text-xs font-medium flex items-center justify-between gap-3 atlas-reveal no-print"
         >
           <span>{toast}</span>
           <button
             type="button"
             onClick={() => setToast(null)}
             aria-label="Dismiss notification"
-            className="p-1 rounded hover:bg-[#FFFFFF]/10 shrink-0"
+            className="p-1 rounded hover:bg-[#FFFFFF]/10 shrink-0 min-h-[32px] min-w-[32px] flex items-center justify-center"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -301,9 +471,13 @@ function WattWiseAppContent() {
 
 export function App() {
   return (
-    <WorkspaceProvider>
-      <WattWiseAppContent />
-    </WorkspaceProvider>
+    <ErrorBoundary>
+      <LanguageProvider>
+        <WorkspaceProvider>
+          <WattWiseAppContent />
+        </WorkspaceProvider>
+      </LanguageProvider>
+    </ErrorBoundary>
   );
 }
 

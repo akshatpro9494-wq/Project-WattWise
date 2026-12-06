@@ -57,7 +57,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* Header */}
       <header className="max-w-6xl mx-auto px-4 sm:px-8 py-6 flex items-center justify-between gap-4">
         <span className="text-2xl font-semibold tracking-tight text-[#193C31] whitespace-nowrap shrink-0">
-          wattwise.
+          WattWise
         </span>
 
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
@@ -260,8 +260,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   {isSignedIn ? 'Open my saved workspace' : 'Sign in or create a workspace'}
                 </p>
                 <p className="text-xs text-[#D6E7BA] mt-1">
-                  Google Sign-In, email & password, or magic link via Supabase. Real workspaces
-                  start empty.
+                  Google Sign-In or email &amp; password via Firebase. Real workspaces start empty.
                 </p>
               </button>
 

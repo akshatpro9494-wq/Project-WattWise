@@ -1,8 +1,16 @@
 import React, { useState } from 'react';
-import { ArrowLeft, ArrowRight, ExternalLink, Loader2, Mail, ShieldCheck } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Loader2,
+  LogOut,
+  MailCheck,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
 import { InlineNotice } from '../../components/StateFeedback';
 import { useWorkspace } from '../../context/WorkspaceContext';
-import { magicLinkSchema, passwordAuthSchema } from '../../lib/validation';
+import { passwordAuthSchema } from '../../lib/validation';
 import type { WorkspaceMode } from '../../types/energy';
 
 interface AuthPageProps {
@@ -12,7 +20,6 @@ interface AuthPageProps {
   reasonMessage?: string | null;
 }
 
-type EmailTab = 'password' | 'magic_link';
 type PasswordMode = 'signin' | 'signup';
 
 export const AuthPage: React.FC<AuthPageProps> = ({
@@ -22,30 +29,30 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   reasonMessage,
 }) => {
   const {
-    supabaseConfigured,
-    missingEnvVars,
+    firebaseConfigured,
+    missingConfigFields,
     configInvalidReason,
-    oauthCallbackUrl,
-    embeddedInIframe,
+    user,
+    needsEmailVerification,
     authError,
     clearAuthError,
     demoMode,
     signInWithGoogle,
     signInWithPassword,
     signUpWithPassword,
-    sendMagicLink,
+    resendVerificationEmail,
+    refreshVerificationStatus,
+    signOut,
   } = useWorkspace();
 
-  const [emailTab, setEmailTab] = useState<EmailTab>('password');
   const [passwordMode, setPasswordMode] = useState<PasswordMode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
   const [localError, setLocalError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [oauthExternalUrl, setOauthExternalUrl] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<
-    'google' | 'password' | 'magic_link' | null
+    'google' | 'password' | 'resend' | 'refresh' | 'signout' | null
   >(null);
 
   const resetMessages = () => {
@@ -58,17 +65,14 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const handleGoogleClick = async () => {
     if (submitting) return;
     resetMessages();
-    setOauthExternalUrl(null);
     setSubmitting('google');
     const res = await signInWithGoogle();
     setSubmitting(null);
     if (!res.ok) {
-      setLocalError(res.error ?? 'Could not start Google Sign-In.');
+      setLocalError(res.error ?? 'Could not complete Google Sign-In.');
       return;
     }
-    if (res.data?.externalUrl) {
-      setOauthExternalUrl(res.data.externalUrl);
-    }
+    onAuthenticated();
   };
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
@@ -95,7 +99,13 @@ export const AuthPage: React.FC<AuthPageProps> = ({
         setLocalError(res.error ?? 'Sign-in failed.');
         return;
       }
-      onAuthenticated();
+      if (res.data?.requiresEmailVerification) {
+        setStatusMessage(
+          `Your account (${parsed.data.email}) is signed in, but your email address must be verified before accessing Cloud Firestore workspaces.`
+        );
+      } else {
+        onAuthenticated();
+      }
     } else {
       const res = await signUpWithPassword(parsed.data.email, parsed.data.password);
       setSubmitting(null);
@@ -103,9 +113,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({
         setLocalError(res.error ?? 'Account creation failed.');
         return;
       }
-      if (res.data?.requiresEmailConfirmation) {
+      if (res.data?.requiresEmailVerification) {
         setStatusMessage(
-          `Confirmation link sent to ${parsed.data.email}. Check your inbox to complete account setup.`
+          res.data.emailSent
+            ? `Verification email sent to ${parsed.data.email}. Open the link in your inbox, then select "I've verified my email".`
+            : `Account created for ${parsed.data.email}. Select "Resend verification email" below to verify your address before saving workspace data.`
         );
       } else {
         onAuthenticated();
@@ -113,27 +125,46 @@ export const AuthPage: React.FC<AuthPageProps> = ({
     }
   };
 
-  const handleMagicLinkSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleResendVerification = async () => {
     if (submitting) return;
     resetMessages();
-
-    const parsed = magicLinkSchema.safeParse({ email });
-    if (!parsed.success) {
-      setFieldErrors({ email: parsed.error.issues[0]?.message ?? 'Enter a valid email.' });
-      return;
-    }
-
-    setSubmitting('magic_link');
-    const res = await sendMagicLink(parsed.data.email);
+    setSubmitting('resend');
+    const res = await resendVerificationEmail();
     setSubmitting(null);
     if (!res.ok) {
-      setLocalError(res.error ?? 'Could not send magic link.');
+      setLocalError(res.error ?? 'Could not resend verification email.');
       return;
     }
     setStatusMessage(
-      `Sign-in link sent to ${parsed.data.email}. Open the email on this device to continue.`
+      `Verification link sent to ${user?.email ?? 'your email address'}. Check your inbox and spam folder.`
     );
+  };
+
+  const handleRefreshVerification = async () => {
+    if (submitting) return;
+    resetMessages();
+    setSubmitting('refresh');
+    const res = await refreshVerificationStatus();
+    setSubmitting(null);
+    if (!res.ok) {
+      setLocalError(res.error ?? 'Could not check verification status.');
+      return;
+    }
+    if (res.data?.verified) {
+      onAuthenticated();
+    } else {
+      setLocalError(
+        'Email is still marked unverified. Open the link in your inbox first, then try again.'
+      );
+    }
+  };
+
+  const handleSignOut = async () => {
+    if (submitting) return;
+    resetMessages();
+    setSubmitting('signout');
+    await signOut();
+    setSubmitting(null);
   };
 
   const visibleError = localError || authError;
@@ -146,7 +177,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
           onClick={onBackToLanding}
           className="text-2xl font-semibold tracking-tight text-[#193C31] min-h-[44px] flex items-center rounded-[8px]"
         >
-          wattwise.
+          WattWise
         </button>
 
         <button
@@ -164,38 +195,30 @@ export const AuthPage: React.FC<AuthPageProps> = ({
           <div className="space-y-2">
             <p className="text-xs font-medium text-[#648575]">Account & workspace access</p>
             <h1 className="text-2xl sm:text-3xl font-semibold text-[#193C31] tracking-tight">
-              Sign in to WattWise
+              {needsEmailVerification ? 'Verify your email' : 'Sign in to WattWise'}
             </h1>
             <p className="text-sm text-[#586B60] leading-relaxed">
-              Save electricity records, track custom tariffs, and review historical anomaly
-              investigations in your own workspace.
+              {needsEmailVerification
+                ? 'WattWise requires a verified email address before reading or writing workspace records in Cloud Firestore.'
+                : 'Save electricity records, track custom tariffs, and review historical anomaly investigations in your own workspace.'}
             </p>
           </div>
 
-          {reasonMessage && (
-            <InlineNotice tone="info">{reasonMessage}</InlineNotice>
-          )}
+          {reasonMessage && <InlineNotice tone="info">{reasonMessage}</InlineNotice>}
 
-          {!supabaseConfigured && (
-            <InlineNotice
-              tone="warning"
-              title="Supabase project not configured"
-            >
+          {!firebaseConfigured && (
+            <InlineNotice tone="warning" title="Firebase project not configured">
               <p>
-                Authentication and cloud database persistence require public Supabase client
-                credentials. Missing or placeholder environment variables:{' '}
-                <span className="font-medium">
-                  {missingEnvVars.length > 0
-                    ? missingEnvVars.join(', ')
-                    : configInvalidReason ?? 'check .env configuration'}
-                </span>
-                .
+                Authentication and Cloud Firestore persistence require a valid{' '}
+                <span className="font-mono">firebase-applet-config.json</span>.{' '}
+                {configInvalidReason ??
+                  (missingConfigFields.length > 0
+                    ? `Missing fields: ${missingConfigFields.join(', ')}.`
+                    : '')}
               </p>
               <p className="mt-2 text-xs">
-                Copy <span className="font-mono">.env.example</span> to{' '}
-                <span className="font-mono">.env</span>, run the SQL migrations, and register
-                redirect URL <span className="font-mono break-all">{oauthCallbackUrl}</span> in
-                Supabase Auth. Meanwhile, you can explore the full interactive demo preview below.
+                Meanwhile, you can explore the full interactive demo preview below without an
+                account.
               </p>
             </InlineNotice>
           )}
@@ -212,100 +235,127 @@ export const AuthPage: React.FC<AuthPageProps> = ({
             </InlineNotice>
           )}
 
-          <div className="bg-[#FFFFFF] border border-[#D8DED3] rounded-[10px] p-6 sm:p-8 space-y-6">
-            {/* Google OAuth via Supabase */}
-            <div className="space-y-2">
-              <button
-                type="button"
-                onClick={handleGoogleClick}
-                disabled={!supabaseConfigured || submitting !== null}
-                className="w-full min-h-[44px] px-4 py-2.5 rounded-[8px] border border-[#D8DED3] bg-[#FFFFFF] text-[#193C31] text-sm font-medium inline-flex items-center justify-center gap-2.5 hover:bg-[#E2EBD6] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                {submitting === 'google' ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                    <path
-                      fill="#193C31"
-                      d="M21.35 11.1h-9.18v2.92h5.27c-.23 1.48-1.72 4.34-5.27 4.34-3.17 0-5.76-2.62-5.76-5.86s2.59-5.86 5.76-5.86c1.81 0 3.02.77 3.71 1.43l2.53-2.44C16.79 4.1 14.69 3.2 12.17 3.2 7.21 3.2 3.2 7.21 3.2 12.5s4.01 9.3 8.97 9.3c5.18 0 8.61-3.64 8.61-8.77 0-.59-.06-1.29-.17-1.93z"
-                    />
-                  </svg>
-                )}
-                <span>Continue with Google</span>
-              </button>
-
-              {oauthExternalUrl && (
-                <div className="p-3 rounded-[8px] bg-[#F4F3EC] border border-[#D8DED3] text-xs text-[#222925] space-y-2">
-                  <p>
-                    Google blocks sign-in inside embedded preview frames. Open the authorization
-                    page directly in a new tab:
+          {needsEmailVerification && user ? (
+            <div className="bg-[#FFFFFF] border border-[#D8DED3] rounded-[10px] p-6 sm:p-8 space-y-5">
+              <div className="flex items-start gap-3">
+                <MailCheck className="w-5 h-5 text-[#193C31] shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="space-y-1 text-sm">
+                  <p className="font-medium text-[#193C31]">
+                    Signed in as {user.email ?? user.uid}
                   </p>
-                  <a
-                    href={oauthExternalUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 font-medium text-[#193C31] underline underline-offset-2"
-                  >
-                    <span>Open Google Sign-In</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
+                  <p className="text-xs text-[#586B60] leading-relaxed">
+                    Open the verification link sent by Firebase Authentication, then select refresh
+                    below to unlock your workspace.
+                  </p>
                 </div>
-              )}
+              </div>
 
-              {supabaseConfigured && embeddedInIframe && !oauthExternalUrl && (
-                <p className="text-xs text-[#586B60]">
-                  Embedded preview detected: Google OAuth opens directly on the provider URL.
-                </p>
-              )}
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={handleRefreshVerification}
+                  disabled={submitting !== null}
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-[8px] bg-[#193C31] text-[#FFFFFF] text-sm font-medium inline-flex items-center justify-center gap-2 hover:bg-[#222925] disabled:opacity-50 transition-colors"
+                >
+                  {submitting === 'refresh' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <RefreshCw className="w-4 h-4" />
+                  )}
+                  <span>I&apos;ve verified my email</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleResendVerification}
+                  disabled={submitting !== null}
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-[8px] border border-[#D8DED3] bg-[#FFFFFF] text-[#193C31] text-sm font-medium inline-flex items-center justify-center gap-2 hover:bg-[#E2EBD6] disabled:opacity-50 transition-colors"
+                >
+                  {submitting === 'resend' && <Loader2 className="w-4 h-4 animate-spin" />}
+                  <span>Resend verification email</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  disabled={submitting !== null}
+                  className="w-full min-h-[40px] px-4 rounded-[8px] text-xs font-medium text-[#586B60] hover:text-[#193C31] hover:bg-[#F4F3EC] inline-flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign out and use another account</span>
+                </button>
+              </div>
             </div>
+          ) : (
+            <div className="bg-[#FFFFFF] border border-[#D8DED3] rounded-[10px] p-6 sm:p-8 space-y-6">
+              {/* Google Sign-In via Firebase popup */}
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={handleGoogleClick}
+                  disabled={!firebaseConfigured || submitting !== null}
+                  className="w-full min-h-[44px] px-4 py-2.5 rounded-[8px] border border-[#D8DED3] bg-[#FFFFFF] text-[#193C31] text-sm font-medium inline-flex items-center justify-center gap-2.5 hover:bg-[#E2EBD6] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                >
+                  {submitting === 'google' ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        fill="#193C31"
+                        d="M21.35 11.1h-9.18v2.92h5.27c-.23 1.48-1.72 4.34-5.27 4.34-3.17 0-5.76-2.62-5.76-5.86s2.59-5.86 5.76-5.86c1.81 0 3.02.77 3.71 1.43l2.53-2.44C16.79 4.1 14.69 3.2 12.17 3.2 7.21 3.2 3.2 7.21 3.2 12.5s4.01 9.3 8.97 9.3c5.18 0 8.61-3.64 8.61-8.77 0-.59-.06-1.29-.17-1.93z"
+                      />
+                    </svg>
+                  )}
+                  <span>Continue with Google</span>
+                </button>
+              </div>
 
-            <div className="relative flex items-center">
-              <div className="flex-1 border-t border-[#D8DED3]" />
-              <span className="px-3 text-xs text-[#586B60]">or use email</span>
-              <div className="flex-1 border-t border-[#D8DED3]" />
-            </div>
+              <div className="relative flex items-center">
+                <div className="flex-1 border-t border-[#D8DED3]" />
+                <span className="px-3 text-xs text-[#586B60]">or use email &amp; password</span>
+                <div className="flex-1 border-t border-[#D8DED3]" />
+              </div>
 
-            {/* Email sign-in mode tabs */}
-            <div
-              className="grid grid-cols-2 gap-1 p-1 rounded-[8px] bg-[#F4F3EC] border border-[#D8DED3]"
-              role="tablist"
-              aria-label="Email sign-in method"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={emailTab === 'password'}
-                onClick={() => {
-                  setEmailTab('password');
-                  resetMessages();
-                }}
-                className={`min-h-[40px] rounded-[6px] text-xs font-medium transition-colors whitespace-nowrap ${
-                  emailTab === 'password'
-                    ? 'bg-[#FFFFFF] text-[#193C31] border border-[#D8DED3]'
-                    : 'text-[#586B60] hover:text-[#222925]'
-                }`}
+              {/* Email & Password mode toggle */}
+              <div
+                className="grid grid-cols-2 gap-1 p-1 rounded-[8px] bg-[#F4F3EC] border border-[#D8DED3]"
+                role="tablist"
+                aria-label="Email and password mode"
               >
-                Email & password
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={emailTab === 'magic_link'}
-                onClick={() => {
-                  setEmailTab('magic_link');
-                  resetMessages();
-                }}
-                className={`min-h-[40px] rounded-[6px] text-xs font-medium transition-colors whitespace-nowrap ${
-                  emailTab === 'magic_link'
-                    ? 'bg-[#FFFFFF] text-[#193C31] border border-[#D8DED3]'
-                    : 'text-[#586B60] hover:text-[#222925]'
-                }`}
-              >
-                Magic link
-              </button>
-            </div>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={passwordMode === 'signin'}
+                  onClick={() => {
+                    setPasswordMode('signin');
+                    resetMessages();
+                  }}
+                  className={`min-h-[40px] rounded-[6px] text-xs font-medium transition-colors whitespace-nowrap ${
+                    passwordMode === 'signin'
+                      ? 'bg-[#FFFFFF] text-[#193C31] border border-[#D8DED3]'
+                      : 'text-[#586B60] hover:text-[#222925]'
+                  }`}
+                >
+                  Sign in
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={passwordMode === 'signup'}
+                  onClick={() => {
+                    setPasswordMode('signup');
+                    resetMessages();
+                  }}
+                  className={`min-h-[40px] rounded-[6px] text-xs font-medium transition-colors whitespace-nowrap ${
+                    passwordMode === 'signup'
+                      ? 'bg-[#FFFFFF] text-[#193C31] border border-[#D8DED3]'
+                      : 'text-[#586B60] hover:text-[#222925]'
+                  }`}
+                >
+                  Create account
+                </button>
+              </div>
 
-            {emailTab === 'password' ? (
               <form onSubmit={handlePasswordSubmit} noValidate className="space-y-4">
                 <div className="space-y-1.5">
                   <label htmlFor="auth-email" className="block text-xs font-medium text-[#222925]">
@@ -318,7 +368,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="name@example.com"
-                    disabled={!supabaseConfigured || submitting !== null}
+                    disabled={!firebaseConfigured || submitting !== null}
                     className="w-full min-h-[44px] px-3 rounded-[8px] border border-[#D8DED3] bg-[#FFFFFF] text-sm text-[#222925] disabled:bg-[#F4F3EC]"
                   />
                   {fieldErrors.email && (
@@ -342,7 +392,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Minimum 8 characters"
-                    disabled={!supabaseConfigured || submitting !== null}
+                    disabled={!firebaseConfigured || submitting !== null}
                     className="w-full min-h-[44px] px-3 rounded-[8px] border border-[#D8DED3] bg-[#FFFFFF] text-sm text-[#222925] disabled:bg-[#F4F3EC]"
                   />
                   {fieldErrors.password && (
@@ -354,82 +404,28 @@ export const AuthPage: React.FC<AuthPageProps> = ({
 
                 <button
                   type="submit"
-                  disabled={!supabaseConfigured || submitting !== null}
+                  disabled={!firebaseConfigured || submitting !== null}
                   className="w-full min-h-[44px] px-4 py-2.5 rounded-[8px] bg-[#193C31] text-[#FFFFFF] text-sm font-medium inline-flex items-center justify-center gap-2 hover:bg-[#222925] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {submitting === 'password' && <Loader2 className="w-4 h-4 animate-spin" />}
                   <span>{passwordMode === 'signin' ? 'Sign in' : 'Create account'}</span>
                 </button>
 
-                <div className="text-center">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPasswordMode((prev) => (prev === 'signin' ? 'signup' : 'signin'));
-                      resetMessages();
-                    }}
-                    className="text-xs font-medium text-[#193C31] hover:underline underline-offset-2 min-h-[36px] px-2"
-                  >
-                    {passwordMode === 'signin'
-                      ? 'Need an account? Create one'
-                      : 'Already have an account? Sign in'}
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <form onSubmit={handleMagicLinkSubmit} noValidate className="space-y-4">
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="magic-email"
-                    className="block text-xs font-medium text-[#222925]"
-                  >
-                    Email address
-                  </label>
-                  <input
-                    id="magic-email"
-                    type="email"
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@example.com"
-                    disabled={!supabaseConfigured || submitting !== null}
-                    className="w-full min-h-[44px] px-3 rounded-[8px] border border-[#D8DED3] bg-[#FFFFFF] text-sm text-[#222925] disabled:bg-[#F4F3EC]"
-                  />
-                  {fieldErrors.email && (
-                    <p className="text-xs text-[#991B1B]" role="alert">
-                      {fieldErrors.email}
-                    </p>
-                  )}
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={!supabaseConfigured || submitting !== null}
-                  className="w-full min-h-[44px] px-4 py-2.5 rounded-[8px] bg-[#193C31] text-[#FFFFFF] text-sm font-medium inline-flex items-center justify-center gap-2 hover:bg-[#222925] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                >
-                  {submitting === 'magic_link' ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Mail className="w-4 h-4" />
-                  )}
-                  <span>Send sign-in link</span>
-                </button>
-                <p className="text-xs text-[#586B60]">
-                  Requires Supabase Email OTP / Magic Link enabled for this project.
+                <p className="text-xs text-[#586B60] leading-relaxed">
+                  New email accounts receive a verification link before Cloud Firestore workspace
+                  access is enabled.
                 </p>
               </form>
-            )}
-          </div>
+            </div>
+          )}
 
           {/* Account-independent demo mode */}
           <div className="bg-[#E2EBD6] border border-[#D8DED3] rounded-[10px] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
-              <p className="text-sm font-semibold text-[#193C31]">
-                Explore without an account
-              </p>
+              <p className="text-sm font-semibold text-[#193C31]">Explore without an account</p>
               <p className="text-xs text-[#222925]">
-                No personal information collected. Uses synthetic School & Household datasets with
-                unsaved in-memory preview.
+                No personal information collected. Uses synthetic School &amp; Household datasets
+                with unsaved in-memory preview.
               </p>
             </div>
             <button

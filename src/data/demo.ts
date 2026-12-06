@@ -1,8 +1,19 @@
+import {
+  createEmissionFactorSnapshot,
+  createTariffSnapshot,
+  evaluateMultiApplianceScenario,
+  resolveWorkspaceMonthlyBaseline,
+  toScenarioSummarySnapshot,
+} from '../engine/auditor';
 import { createIllustrativeEmissionFactor } from '../engine/carbon';
 import { createIllustrativeFlatTariff } from '../engine/tariff';
+import { HOUSEHOLD_APPLIANCE_PRESETS, SCHOOL_APPLIANCE_PRESETS } from './presets';
 import type {
   ApplianceInput,
+  ApplianceItem,
+  AuditorScenario,
   DemoDataset,
+  ScenarioApplianceSnapshot,
   UsageRecord,
   WorkspaceBundle,
   WorkspaceMode,
@@ -254,9 +265,237 @@ function buildSyntheticRecords(mode: WorkspaceMode, siteId: string): UsageRecord
   }));
 }
 
+function buildSyntheticAppliances(mode: WorkspaceMode, siteId: string): ApplianceItem[] {
+  const sourcePresets =
+    mode === 'school'
+      ? SCHOOL_APPLIANCE_PRESETS.slice(0, 3)
+      : HOUSEHOLD_APPLIANCE_PRESETS.slice(0, 4);
+
+  return sourcePresets.map((preset) => ({
+    id: `demo-app-${preset.key}`,
+    siteId,
+    name: preset.name,
+    category: preset.category,
+    quantity: preset.quantity,
+    powerWatts: preset.powerWatts,
+    hoursPerDay: preset.hoursPerDay,
+    daysPerMonth: preset.daysPerMonth,
+    dutyCycle: preset.dutyCycle,
+    standbyWatts: preset.standbyWatts,
+    standbyHoursPerDay: preset.standbyHoursPerDay,
+    notes: `${preset.notes} (Synthetic demo item)`,
+    sourcePresetKey: preset.key,
+    createdAt: DEMO_EPOCH,
+    updatedAt: DEMO_EPOCH,
+  }));
+}
+
+function buildSyntheticScenarios(
+  mode: WorkspaceMode,
+  siteId: string,
+  appliances: ApplianceItem[],
+  records: UsageRecord[],
+  tariff: ReturnType<typeof createIllustrativeFlatTariff>,
+  emissionFactor: ReturnType<typeof createIllustrativeEmissionFactor>
+): AuditorScenario[] {
+  const tariffSnapshot = createTariffSnapshot(tariff);
+  const emissionFactorSnapshot = createEmissionFactorSnapshot(emissionFactor);
+  const workspaceBaselineSnapshot = resolveWorkspaceMonthlyBaseline(records, true);
+
+  if (mode === 'school') {
+    const fan = appliances[0];
+    if (!fan) return [];
+    const snapshots: ScenarioApplianceSnapshot[] = [
+      {
+        applianceId: fan.id,
+        name: fan.name,
+        category: fan.category,
+        quantity: fan.quantity,
+        powerWatts: fan.powerWatts,
+        hoursPerDay: fan.hoursPerDay,
+        daysPerMonth: fan.daysPerMonth,
+        dutyCycle: fan.dutyCycle,
+        standbyWatts: fan.standbyWatts,
+        standbyHoursPerDay: fan.standbyHoursPerDay,
+        enabled: true,
+        runtimeReductionHoursPerDay: 1.5,
+        replacementWatts: null,
+        standbyReductionHoursPerDay: 0,
+        replacementStandbyWatts: null,
+      },
+    ];
+    const evalRes = evaluateMultiApplianceScenario({
+      appliances: snapshots,
+      tariff: tariffSnapshot,
+      emissionFactor: emissionFactorSnapshot,
+      workspaceBaseline: workspaceBaselineSnapshot,
+    });
+    return [
+      {
+        id: 'demo-scenario-school-fans',
+        siteId,
+        name: 'Classroom fans — 1.5 hr recess & dismissal shutoff',
+        description:
+          'Synthetic example matching the reference 40-fan classroom scenario (79.2 kWh / ₹554.40 estimated monthly saving).',
+        applianceSnapshots: snapshots,
+        tariffSnapshot,
+        emissionFactorSnapshot,
+        workspaceBaselineSnapshot,
+        summarySnapshot: toScenarioSummarySnapshot(evalRes),
+        createdAt: DEMO_EPOCH,
+        updatedAt: DEMO_EPOCH,
+      },
+    ];
+  }
+
+  const fan = appliances[0];
+  const ac = appliances[1];
+  if (!fan || !ac) return [];
+  const snapshots: ScenarioApplianceSnapshot[] = [
+    {
+      applianceId: fan.id,
+      name: fan.name,
+      category: fan.category,
+      quantity: fan.quantity,
+      powerWatts: fan.powerWatts,
+      hoursPerDay: fan.hoursPerDay,
+      daysPerMonth: fan.daysPerMonth,
+      dutyCycle: fan.dutyCycle,
+      standbyWatts: fan.standbyWatts,
+      standbyHoursPerDay: fan.standbyHoursPerDay,
+      enabled: true,
+      runtimeReductionHoursPerDay: 1,
+      replacementWatts: null,
+      standbyReductionHoursPerDay: 0,
+      replacementStandbyWatts: null,
+    },
+    {
+      applianceId: ac.id,
+      name: ac.name,
+      category: ac.category,
+      quantity: ac.quantity,
+      powerWatts: ac.powerWatts,
+      hoursPerDay: ac.hoursPerDay,
+      daysPerMonth: ac.daysPerMonth,
+      dutyCycle: ac.dutyCycle,
+      standbyWatts: ac.standbyWatts,
+      standbyHoursPerDay: ac.standbyHoursPerDay,
+      enabled: true,
+      runtimeReductionHoursPerDay: 1,
+      replacementWatts: null,
+      standbyReductionHoursPerDay: 12,
+      replacementStandbyWatts: null,
+    },
+  ];
+  const evalRes = evaluateMultiApplianceScenario({
+    appliances: snapshots,
+    tariff: tariffSnapshot,
+    emissionFactor: emissionFactorSnapshot,
+    workspaceBaseline: workspaceBaselineSnapshot,
+  });
+  return [
+    {
+      id: 'demo-scenario-home-evening',
+      siteId,
+      name: 'Evening cooling & standby trim',
+      description:
+        'Synthetic household sample combining 1 hr less fan/AC runtime and overnight AC wall-switch shutoff.',
+      applianceSnapshots: snapshots,
+      tariffSnapshot,
+      emissionFactorSnapshot,
+      workspaceBaselineSnapshot,
+      summarySnapshot: toScenarioSummarySnapshot(evalRes),
+      createdAt: DEMO_EPOCH,
+      updatedAt: DEMO_EPOCH,
+    },
+  ];
+}
+
 export function createInitialDemoBundle(mode: WorkspaceMode): WorkspaceBundle {
   const siteId = `demo-${mode}-site`;
   const isSchool = mode === 'school';
+  const records = buildSyntheticRecords(mode, siteId);
+  const tariff = createIllustrativeFlatTariff(siteId, ILLUSTRATIVE_RATE_INR, 0);
+  const emissionFactor = createIllustrativeEmissionFactor(siteId);
+  const appliances = buildSyntheticAppliances(mode, siteId);
+  const scenarios = buildSyntheticScenarios(
+    mode,
+    siteId,
+    appliances,
+    records,
+    tariff,
+    emissionFactor
+  );
+
+  const syntheticActions = isSchool
+    ? [
+        {
+          id: 'demo-action-school-lab',
+          siteId,
+          title: 'Shut off computer lab power strips after 15:30',
+          description:
+            'Synthetic example: turn off main surge strips in the 25-desktop computer lab at dismissal to stop overnight standby draw.',
+          category: 'standby_reduction' as const,
+          status: 'in_progress' as const,
+          difficulty: 'low' as const,
+          estimatedMonthlySavingKwh: 83.6,
+          estimatedMonthlySavingInr: 585.2,
+          linkedScenarioId: null,
+          linkedRecommendationKey: 'standby_demo-app-school_computer_lab',
+          targetDate: '2026-12-15',
+          notes: 'Synthetic demo item — verify with lab coordinator checklist.',
+          completedAt: null,
+          createdAt: DEMO_EPOCH,
+          updatedAt: DEMO_EPOCH,
+        },
+      ]
+    : [
+        {
+          id: 'demo-action-home-standby',
+          siteId,
+          title: 'Switch off evening cooling unit at the wall overnight',
+          description:
+            'Synthetic example: switch off AC stabilizer/wall outlet after morning use.',
+          category: 'standby_reduction' as const,
+          status: 'planned' as const,
+          difficulty: 'low' as const,
+          estimatedMonthlySavingKwh: 1.6,
+          estimatedMonthlySavingInr: 11.3,
+          linkedScenarioId: 'demo-scenario-home-evening',
+          linkedRecommendationKey: null,
+          targetDate: '2026-12-20',
+          notes: 'Synthetic demo item.',
+          completedAt: null,
+          createdAt: DEMO_EPOCH,
+          updatedAt: DEMO_EPOCH,
+        },
+      ];
+
+  const augRecord = records.find((r) => r.periodStart === '2026-08-01') ?? records[0];
+  const syntheticGoals = augRecord
+    ? [
+        {
+          id: `demo-goal-${mode}-1`,
+          siteId,
+          title: isSchool
+            ? 'Reduce monthly campus usage by 10% vs. Aug 2026 peak'
+            : 'Trim monthly home usage by 15% vs. Aug 2026 peak',
+          metricType: 'percent' as const,
+          targetValue: isSchool ? 10 : 15,
+          baselineKwh: augRecord.consumptionKwh,
+          baselineCostInr: augRecord.actualCostInr,
+          baselinePeriodStart: augRecord.periodStart,
+          baselinePeriodEnd: augRecord.periodEnd,
+          baselineRecordId: augRecord.id,
+          baselineLabel: 'Aug 2026 (synthetic peak)',
+          targetDate: '2026-12-31',
+          linkedScenarioId: scenarios[0]?.id ?? null,
+          notes: 'Synthetic demo goal illustrating observed bill comparison against peak month.',
+          createdAt: DEMO_EPOCH,
+          updatedAt: DEMO_EPOCH,
+        },
+      ]
+    : [];
 
   return {
     site: {
@@ -282,11 +521,17 @@ export function createInitialDemoBundle(mode: WorkspaceMode): WorkspaceBundle {
         : 'Weekend daytime occupancy may vary.',
       updatedAt: DEMO_EPOCH,
     },
-    records: buildSyntheticRecords(mode, siteId),
-    tariff: createIllustrativeFlatTariff(siteId, ILLUSTRATIVE_RATE_INR, 0),
-    emissionFactor: createIllustrativeEmissionFactor(siteId),
+    records,
+    tariff,
+    emissionFactor,
     calendarEvents: [],
     anomalyReviews: {},
+    appliances,
+    scenarios,
+    actions: syntheticActions,
+    goals: syntheticGoals,
+    recommendationStates: {},
     isSyntheticDemo: true,
   };
 }
+

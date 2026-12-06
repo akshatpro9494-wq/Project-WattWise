@@ -14,6 +14,7 @@ import {
   workspaceSettingsSchema,
 } from '../../lib/validation';
 import type { ProvenanceStatus, TariffSlab, TariffType, WorkspaceMode } from '../../types/energy';
+import { PrivacyAndDataSection } from './PrivacyAndDataSection';
 
 interface SettingsPageProps {
   onOpenAuth: () => void;
@@ -46,9 +47,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     bundle,
     user,
     sites,
-    supabaseConfigured,
-    missingEnvVars,
-    oauthCallbackUrl,
+    firebaseConfigured,
+    missingConfigFields,
+    configInvalidReason,
+    needsEmailVerification,
     isDemoPreview,
     hasUnsavedPreviewChanges,
     canManageSettings,
@@ -921,14 +923,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           </p>
         </div>
 
-        {!supabaseConfigured ? (
-          <InlineNotice tone="warning" title="Supabase environment variables not configured">
+        {!firebaseConfigured ? (
+          <InlineNotice tone="warning" title="Firebase project not configured">
             <p>
-              Missing: <span className="font-mono">{missingEnvVars.join(', ') || 'VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY'}</span>.
-              Add public credentials in <span className="font-mono">.env</span> (see{' '}
-              <span className="font-mono">.env.example</span>) and configure redirect URL{' '}
-              <span className="font-mono break-all">{oauthCallbackUrl}</span> to enable persistent
-              cloud workspaces.
+              {configInvalidReason ??
+                `Missing configuration fields in firebase-applet-config.json: ${missingConfigFields.join(', ')}.`}{' '}
+              Complete Firebase setup to enable persistent Cloud Firestore workspaces.
             </p>
           </InlineNotice>
         ) : user ? (
@@ -936,21 +936,33 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-medium text-[#222925]">
-                  Signed in as {user.email ?? user.id}
+                  Signed in as {user.email ?? user.uid}
                 </p>
                 <p className="text-xs text-[#586B60]">
-                  {sites.length} workspace{sites.length === 1 ? '' : 's'} connected via Supabase
+                  {needsEmailVerification
+                    ? 'Email verification required before Cloud Firestore workspaces unlock'
+                    : `${sites.length} workspace${sites.length === 1 ? '' : 's'} connected via Cloud Firestore`}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={onOpenNewWorkspace}
-                  className="min-h-[44px] px-4 rounded-[8px] border border-[#D8DED3] bg-[#F4F3EC] text-[#193C31] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[#E2EBD6]"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>New workspace</span>
-                </button>
+                {needsEmailVerification ? (
+                  <button
+                    type="button"
+                    onClick={onOpenAuth}
+                    className="min-h-[44px] px-4 rounded-[8px] border border-[#D8DED3] bg-[#F4F3EC] text-[#193C31] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[#E2EBD6]"
+                  >
+                    <span>Verify email</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onOpenNewWorkspace}
+                    className="min-h-[44px] px-4 rounded-[8px] border border-[#D8DED3] bg-[#F4F3EC] text-[#193C31] text-xs font-medium inline-flex items-center gap-1.5 hover:bg-[#E2EBD6]"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>New workspace</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={signingOut}
@@ -996,7 +1008,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <div>
               <p className="text-sm font-medium text-[#222925]">Browsing in anonymous demo mode</p>
               <p className="text-xs text-[#586B60]">
-                Sign in to create a real persistent workspace backed by Supabase PostgreSQL.
+                Sign in to create a real persistent workspace backed by Cloud Firestore.
               </p>
             </div>
             <button
@@ -1031,6 +1043,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           </div>
         )}
       </section>
+
+      <PrivacyAndDataSection />
     </div>
   );
 };

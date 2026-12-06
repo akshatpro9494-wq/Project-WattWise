@@ -7,12 +7,65 @@
     font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     color: #222925;
     background-color: #F4F3EC;
+    overflow-x: clip;
+  }
+
+  body {
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   :focus-visible {
     outline: 2px solid #193C31;
     outline-offset: 2px;
   }
+}
+
+/* Restrained Energy Atlas 1.0 motion — compositor properties (transform, opacity) only */
+@keyframes atlasFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes atlasReveal {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes atlasSheetUp {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.atlas-fade-in {
+  animation: atlasFadeIn 170ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.atlas-reveal {
+  animation: atlasReveal 210ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.atlas-sheet-up {
+  animation: atlasSheetUp 220ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
 /* Custom calm range slider styling */
@@ -33,6 +86,11 @@ input[type='range'].atlas-slider::-webkit-slider-thumb {
   background: #193C31;
   border: 2px solid #FFFFFF;
   cursor: pointer;
+  transition: transform 100ms ease;
+}
+
+input[type='range'].atlas-slider::-webkit-slider-thumb:active {
+  transform: scale(1.08);
 }
 
 input[type='range'].atlas-slider::-moz-range-thumb {
@@ -42,4 +100,60 @@ input[type='range'].atlas-slider::-moz-range-thumb {
   background: #193C31;
   border: 2px solid #FFFFFF;
   cursor: pointer;
+  transition: transform 100ms ease;
+}
+
+/* Strict reduced-motion compliance */
+@media (prefers-reduced-motion: reduce) {
+  .atlas-fade-in,
+  .atlas-reveal,
+  .atlas-sheet-up {
+    animation: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Safe-area spacing for compact mobile bottom navigation */
+.atlas-mobile-nav-pad {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Clean printable / Save-to-PDF editorial sheet rules */
+@media print {
+  html,
+  body {
+    background: #FFFFFF !important;
+    color: #222925 !important;
+  }
+
+  .no-print,
+  aside,
+  nav {
+    display: none !important;
+  }
+
+  main {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: 100% !important;
+  }
+
+  .print-sheet {
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
 }

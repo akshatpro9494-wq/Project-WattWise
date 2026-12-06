@@ -7,7 +7,12 @@ export type AppRoute =
   | 'overview'
   | 'analysis'
   | 'auditor'
+  | 'actions'
+  | 'reports'
+  | 'learn'
   | 'settings';
+
+export type AppLanguage = 'en' | 'hi';
 
 export type AnalysisTab = 'history' | 'records' | 'investigations';
 
@@ -324,6 +329,11 @@ export interface WorkspaceBundle {
   emissionFactor: EmissionFactor;
   calendarEvents: CalendarEvent[];
   anomalyReviews: Record<string, AnomalyReviewRecord>;
+  appliances: ApplianceItem[];
+  scenarios: AuditorScenario[];
+  actions: ConservationAction[];
+  goals: ReductionGoal[];
+  recommendationStates: Record<string, RecommendationStateRecord>;
   isSyntheticDemo: boolean;
 }
 
@@ -333,3 +343,484 @@ export interface ActionResult<T = void> {
   error?: string;
   isUnsavedPreview?: boolean;
 }
+
+// ---------------------------------------------------------------------------
+// P1B.2 Virtual Energy Auditor Domain Entities
+// ---------------------------------------------------------------------------
+export type ApplianceCategory =
+  | 'cooling'
+  | 'lighting'
+  | 'computing'
+  | 'heating'
+  | 'refrigeration'
+  | 'electronics'
+  | 'other';
+
+export interface ApplianceItem {
+  id: string;
+  siteId: string;
+  name: string;
+  category: ApplianceCategory;
+  quantity: number;
+  powerWatts: number;
+  hoursPerDay: number;
+  daysPerMonth: number;
+  dutyCycle: number; // fraction in (0, 1], e.g. 1.0 = continuous, 0.35 = 35% compressor cycling
+  standbyWatts: number;
+  standbyHoursPerDay: number; // must satisfy hoursPerDay + standbyHoursPerDay <= 24
+  notes: string | null;
+  sourcePresetKey: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ApplianceItemInput {
+  name: string;
+  category: ApplianceCategory;
+  quantity: number;
+  powerWatts: number;
+  hoursPerDay: number;
+  daysPerMonth: number;
+  dutyCycle: number;
+  standbyWatts: number;
+  standbyHoursPerDay: number;
+  notes: string | null;
+  sourcePresetKey?: string | null;
+}
+
+export interface AppliancePreset {
+  key: string;
+  mode: WorkspaceMode;
+  name: string;
+  category: ApplianceCategory;
+  quantity: number;
+  powerWatts: number;
+  hoursPerDay: number;
+  daysPerMonth: number;
+  dutyCycle: number;
+  standbyWatts: number;
+  standbyHoursPerDay: number;
+  notes: string;
+  suggestedReplacementWatts?: number;
+  suggestedReplacementLabel?: string;
+}
+
+export interface ApplianceIntervention {
+  applianceId: string;
+  enabled: boolean;
+  runtimeReductionHoursPerDay: number;
+  replacementWatts: number | null;
+  standbyReductionHoursPerDay: number;
+  replacementStandbyWatts: number | null;
+}
+
+export interface ScenarioApplianceSnapshot {
+  applianceId: string;
+  name: string;
+  category: ApplianceCategory;
+  quantity: number;
+  powerWatts: number;
+  hoursPerDay: number;
+  daysPerMonth: number;
+  dutyCycle: number;
+  standbyWatts: number;
+  standbyHoursPerDay: number;
+  enabled: boolean;
+  runtimeReductionHoursPerDay: number;
+  replacementWatts: number | null;
+  standbyReductionHoursPerDay: number;
+  replacementStandbyWatts: number | null;
+}
+
+export interface ScenarioTariffSnapshot {
+  name: string;
+  tariffType: TariffType;
+  flatRatePerKwh: number;
+  fixedChargeInr: number;
+  isIllustrative: boolean;
+  slabs: Array<{
+    slabOrder: number;
+    minKwh: number;
+    maxKwh: number | null;
+    ratePerKwh: number;
+  }>;
+}
+
+export interface ScenarioEmissionFactorSnapshot {
+  valueKgCo2ePerKwh: number;
+  unit: string;
+  region: string;
+  referenceYear: number;
+  sourceName: string;
+  sourceUrl: string | null;
+  provenanceStatus: ProvenanceStatus;
+}
+
+export interface ScenarioWorkspaceBaselineSnapshot {
+  kwh: number | null;
+  sourceLabel: string | null;
+  periodStart: string | null;
+  periodEnd: string | null;
+  isSynthetic: boolean;
+}
+
+export type ScenarioCostMethod =
+  | 'flat_rate'
+  | 'progressive_full_bill'
+  | 'progressive_simplified_appliance_only';
+
+export interface ScenarioSummarySnapshot {
+  baselineKwh: number;
+  optimizedKwh: number;
+  savedKwh: number;
+  reductionPercent: number;
+  baselineCostInr: number;
+  optimizedCostInr: number;
+  savedCostInr: number;
+  savedEmissionsKgCo2e: number;
+  costMethod: ScenarioCostMethod;
+  isSimplifiedEstimate: boolean;
+}
+
+export interface AuditorScenario {
+  id: string;
+  siteId: string;
+  name: string;
+  description: string | null;
+  applianceSnapshots: ScenarioApplianceSnapshot[];
+  tariffSnapshot: ScenarioTariffSnapshot;
+  emissionFactorSnapshot: ScenarioEmissionFactorSnapshot;
+  workspaceBaselineSnapshot: ScenarioWorkspaceBaselineSnapshot;
+  summarySnapshot: ScenarioSummarySnapshot;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AuditorScenarioInput {
+  name: string;
+  description: string | null;
+  applianceSnapshots: ScenarioApplianceSnapshot[];
+  tariffSnapshot: ScenarioTariffSnapshot;
+  emissionFactorSnapshot: ScenarioEmissionFactorSnapshot;
+  workspaceBaselineSnapshot: ScenarioWorkspaceBaselineSnapshot;
+  summarySnapshot: ScenarioSummarySnapshot;
+}
+
+export interface ApplianceSimulationResult {
+  applianceId: string;
+  name: string;
+  category: ApplianceCategory;
+  enabled: boolean;
+  activeBaselineKwh: number;
+  standbyBaselineKwh: number;
+  baselineKwh: number;
+  activeOptimizedKwh: number;
+  standbyOptimizedKwh: number;
+  optimizedKwh: number;
+  savedKwh: number;
+  reductionPercent: number;
+  // Non-overlapping marginal decomposition (sums strictly to savedKwh)
+  attributedRuntimeSavingKwh: number;
+  attributedReplacementSavingKwh: number;
+  attributedStandbySavingKwh: number;
+  // Standalone (isolated) savings for showing interaction overlap honestly
+  standaloneRuntimeSavingKwh: number;
+  standaloneReplacementSavingKwh: number;
+  standaloneStandbySavingKwh: number;
+  interactionOverlapKwh: number;
+  interventionTypes: Array<'runtime' | 'replacement' | 'standby'>;
+}
+
+export interface MultiApplianceValidationError {
+  applianceId: string;
+  field: string;
+  message: string;
+}
+
+export interface MultiApplianceSimulationResult {
+  valid: boolean;
+  errors: MultiApplianceValidationError[];
+  items: ApplianceSimulationResult[];
+  enabledCount: number;
+  // Energy totals (estimated appliance load & simulated savings — distinct from recorded bills)
+  activeBaselineKwh: number;
+  standbyBaselineKwh: number;
+  baselineKwh: number;
+  activeOptimizedKwh: number;
+  standbyOptimizedKwh: number;
+  optimizedKwh: number;
+  savedKwh: number;
+  reductionPercent: number;
+  // Decomposition totals
+  attributedRuntimeSavingKwh: number;
+  attributedReplacementSavingKwh: number;
+  attributedStandbySavingKwh: number;
+  interactionOverlapKwh: number;
+  // Financial impact
+  costMethod: ScenarioCostMethod;
+  isSimplifiedEstimate: boolean;
+  costMethodLabel: string;
+  costMethodNote: string;
+  baselineCostInr: number;
+  optimizedCostInr: number;
+  savedCostInr: number;
+  effectiveSavingRatePerKwh: number;
+  // Whole-bill progressive context when applicable
+  wholeBillBaselineKwh: number | null;
+  wholeBillOptimizedKwh: number | null;
+  wholeBillBaselineInr: number | null;
+  wholeBillOptimizedInr: number | null;
+  // Carbon impact
+  baselineEmissionsKgCo2e: number;
+  optimizedEmissionsKgCo2e: number;
+  savedEmissionsKgCo2e: number;
+  savedEmissionsTonnesCo2e: number;
+  emissionProvenance: ProvenanceStatus;
+}
+
+// ---------------------------------------------------------------------------
+// P1C Domain Entities — Recommendations, Actions, Goals, Reports & AI
+// ---------------------------------------------------------------------------
+export type RecommendationCategory =
+  | 'anomaly_review'
+  | 'trend_watch'
+  | 'saved_scenario'
+  | 'standby_reduction'
+  | 'efficient_replacement'
+  | 'runtime_optimization'
+  | 'data_quality';
+
+export type RecommendationDifficulty = 'low' | 'medium' | 'high';
+export type RecommendationConfidence = 'high' | 'medium' | 'low';
+
+export interface DeterministicRecommendation {
+  key: string; // stable deterministic identifier across recomputations
+  category: RecommendationCategory;
+  title: string;
+  summary: string;
+  practicalAction: string;
+  evidence: string[];
+  limitations: string;
+  difficulty: RecommendationDifficulty;
+  confidence: RecommendationConfidence;
+  priorityScore: number; // deterministic ranking score (0..100)
+  // Calculable estimated impact only — null when not defensibly calculable
+  estimatedMonthlySavingKwh: number | null;
+  estimatedMonthlySavingInr: number | null;
+  estimatedMonthlySavingKgCo2e: number | null;
+  impactBasis: 'simulated_scenario' | 'appliance_estimate' | 'not_calculable';
+  impactNote: string | null;
+  linkedScenarioId: string | null;
+  linkedApplianceId: string | null;
+  linkedRecordId: string | null;
+}
+
+export type ConservationActionStatus = 'planned' | 'in_progress' | 'completed';
+
+export interface ConservationAction {
+  id: string;
+  siteId: string;
+  title: string;
+  description: string | null;
+  category: RecommendationCategory;
+  status: ConservationActionStatus;
+  difficulty: RecommendationDifficulty;
+  estimatedMonthlySavingKwh: number | null;
+  estimatedMonthlySavingInr: number | null;
+  linkedScenarioId: string | null;
+  linkedRecommendationKey: string | null;
+  targetDate: string | null; // YYYY-MM-DD or null
+  notes: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ConservationActionInput {
+  title: string;
+  description: string | null;
+  category: RecommendationCategory;
+  status: ConservationActionStatus;
+  difficulty: RecommendationDifficulty;
+  estimatedMonthlySavingKwh: number | null;
+  estimatedMonthlySavingInr: number | null;
+  linkedScenarioId: string | null;
+  linkedRecommendationKey: string | null;
+  targetDate: string | null;
+  notes: string | null;
+}
+
+export type GoalMetricType = 'kwh' | 'percent' | 'cost_inr';
+
+export interface ReductionGoal {
+  id: string;
+  siteId: string;
+  title: string;
+  metricType: GoalMetricType;
+  targetValue: number; // kWh to reduce, % to reduce, or INR to reduce per comparable period
+  baselineKwh: number;
+  baselineCostInr: number | null;
+  baselinePeriodStart: string | null;
+  baselinePeriodEnd: string | null;
+  baselineRecordId: string | null;
+  baselineLabel: string;
+  targetDate: string; // YYYY-MM-DD
+  linkedScenarioId: string | null;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReductionGoalInput {
+  title: string;
+  metricType: GoalMetricType;
+  targetValue: number;
+  baselineKwh: number;
+  baselineCostInr: number | null;
+  baselinePeriodStart: string | null;
+  baselinePeriodEnd: string | null;
+  baselineRecordId: string | null;
+  baselineLabel: string;
+  targetDate: string;
+  linkedScenarioId: string | null;
+  notes: string | null;
+}
+
+export type GoalProgressStatus =
+  | 'achieved'
+  | 'on_track'
+  | 'behind'
+  | 'awaiting_data'
+  | 'baseline_missing';
+
+export interface GoalProgressEvaluation {
+  goal: ReductionGoal;
+  status: GoalProgressStatus;
+  comparisonRecord: UsageRecord | null;
+  comparisonPeriodLabel: string | null;
+  normalizedComparisonKwh: number | null;
+  observedReductionKwh: number | null; // positive = reduction, negative = increase
+  observedReductionPercent: number | null;
+  observedReductionCostInr: number | null;
+  targetReductionKwh: number | null;
+  targetReductionPercent: number | null;
+  targetReductionCostInr: number | null;
+  progressPercent: number; // clamped 0..100 for bar visualization
+  rawProgressPercent: number | null; // unclamped exact %
+  usedDailyNormalization: boolean;
+  linkedScenarioSimulatedKwh: number | null;
+  evidenceNote: string;
+  causalityDisclaimer: string;
+}
+
+export type RecommendationReviewState = 'active' | 'dismissed' | 'saved';
+
+export interface RecommendationStateRecord {
+  id: string; // equals recommendationKey (sanitized)
+  siteId: string;
+  recommendationKey: string;
+  state: RecommendationReviewState;
+  updatedAt: string;
+}
+
+export type AiTaskType =
+  | 'explain_findings'
+  | 'interpret_anomalies'
+  | 'prioritize_recommendations'
+  | 'conservation_plan';
+
+export interface AiStatusResponse {
+  configured: boolean;
+  providerType: 'openai_compatible' | 'anthropic_compatible' | null;
+  modelConfigured: boolean;
+  maxRequestsPerMinute: number;
+  allowlistEnforced?: boolean;
+  rateLimitBackend?: 'distributed' | 'instance_memory';
+}
+
+export interface AiStructuredResponse {
+  summary: string;
+  keyInsights: string[];
+  anomalyInterpretations: Array<{
+    periodLabel: string;
+    observation: string;
+    possibleFactorsToCheck: string[];
+    caution: string;
+  }>;
+  prioritizedRecommendationKeys: Array<{
+    key: string;
+    rationale: string;
+    suggestedOrder: number;
+  }>;
+  conservationPlanSteps: Array<{
+    step: string;
+    timeframe: string;
+    linkedRecommendationKey: string | null;
+    note: string;
+  }>;
+  limitations: string[];
+}
+
+export interface AiAnalyzeApiResponse {
+  ok: boolean;
+  code?:
+    | 'UNAUTHENTICATED'
+    | 'FORBIDDEN'
+    | 'RATE_LIMITED'
+    | 'AI_NOT_CONFIGURED'
+    | 'INVALID_REQUEST'
+    | 'PROVIDER_ERROR'
+    | 'PROVIDER_TIMEOUT'
+    | 'INVALID_AI_RESPONSE';
+  error?: string;
+  retryAfterSeconds?: number;
+  data?: AiStructuredResponse;
+  ungroundedNumberWarnings?: string[];
+  providerMeta?: {
+    providerType: 'openai_compatible' | 'anthropic_compatible';
+    modelId: string;
+    generatedAt: string;
+  };
+}
+
+export interface WorkspaceReportData {
+  generatedAt: string;
+  workspaceName: string;
+  siteType: WorkspaceMode;
+  isSyntheticDemo: boolean;
+  currencyCode: string;
+  dateRangeLabel: string;
+  recordCount: number;
+  totalKwh: number;
+  averageDailyKwh: number | null;
+  totalBillInr: number;
+  actualBillCount: number;
+  estimatedBillCount: number;
+  estimatedEmissionsKgCo2e: number;
+  estimatedEmissionsTonnesCo2e: number;
+  emissionFactor: EmissionFactor;
+  tariff: TariffConfig;
+  profile: SiteProfile;
+  records: Array<{
+    id: string;
+    periodStart: string;
+    periodEnd: string;
+    days: number;
+    consumptionKwh: number;
+    averageDailyKwh: number;
+    billInr: number;
+    billBasis: 'actual' | 'estimated';
+    emissionsKgCo2e: number;
+    source: RecordSource;
+    notes: string | null;
+  }>;
+  anomalies: AnomalyEvaluation[];
+  overlapAudit: DatasetOverlapAudit;
+  recommendations: DeterministicRecommendation[];
+  scenarios: AuditorScenario[];
+  actions: ConservationAction[];
+  goalEvaluations: GoalProgressEvaluation[];
+  methodologyNotes: string[];
+}
+
+
